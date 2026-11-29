@@ -418,6 +418,8 @@
           05 ACCT-UPDATE-RECORD.
       *****************************************************************
       *    Data-structure for  account entity (RECLN 300)
+      *    Kept aligned with CVACT01Y so REWRITE does not shift
+      *    ACCT-ADDR-ZIP / ACCT-ELEVATED-LIMIT / trailing FILLER.
       *****************************************************************
                15  ACCT-UPDATE-ID                      PIC 9(11).
                15  ACCT-UPDATE-ACTIVE-STATUS           PIC X(01).
@@ -429,8 +431,10 @@
                15  ACCT-UPDATE-REISSUE-DATE            PIC X(10).
                15  ACCT-UPDATE-CURR-CYC-CREDIT         PIC S9(10)V99.
                15  ACCT-UPDATE-CURR-CYC-DEBIT          PIC S9(10)V99.
+               15  ACCT-UPDATE-ADDR-ZIP               PIC X(10).
                15  ACCT-UPDATE-GROUP-ID                PIC X(10).
-               15  FILLER                              PIC X(188).
+               15  ACCT-UPDATE-ELEVATED-LIMIT         PIC X(01).
+               15  FILLER                              PIC X(177).
           05 CUST-UPDATE-RECORD.
       *****************************************************************
       *    Data-structure for  CUSTOMER entity (RECLN 300)
@@ -4000,6 +4004,10 @@
                                        INTO ACCT-UPDATE-REISSUE-DATE
       * Account Group
            MOVE ACUP-NEW-GROUP-ID        TO ACCT-UPDATE-GROUP-ID
+      * Preserve non-screen account fields from the locked READ above
+      * so INITIALIZE/REWRITE cannot wipe ZIP or elevated-limit flag.
+           MOVE ACCT-ADDR-ZIP            TO ACCT-UPDATE-ADDR-ZIP
+           MOVE ACCT-ELEVATED-LIMIT      TO ACCT-UPDATE-ELEVATED-LIMIT
 
       ******************************************************************
       *    Customer data

@@ -128,6 +128,9 @@
            05  TCATBALF-STAT1      PIC X.                                       
            05  TCATBALF-STAT2      PIC X.                                       
                                                                                 
+       COPY CVREJ01Y.                                                           
+       COPY CVRESMCY.                                                           
+                                                                                
        01  IO-STATUS.                                                           
            05  IO-STAT1            PIC X.                                       
            05  IO-STAT2            PIC X.                                       
@@ -185,9 +188,13 @@
            05 WS-TRANSACTION-COUNT          PIC 9(09) VALUE 0.                  
            05 WS-REJECT-COUNT               PIC 9(09) VALUE 0.                  
            05 WS-TEMP-BAL                   PIC S9(09)V99.                      
+           05 WS-REST-IDX                   PIC 9(02) VALUE 0.                  
                                                                                 
         01 WS-FLAGS.                                                            
            05 WS-CREATE-TRANCAT-REC         PIC X(01) VALUE 'N'.                
+           05 WS-RESTRICTED-CAT-FOUND       PIC X(01) VALUE 'N'.                
+                                                                                
+        01 WS-RESTRICTED-SPEND-LIMIT        PIC S9(09)V99 VALUE 5000.00.        
                                                                                 
       *****************************************************************         
        PROCEDURE DIVISION.                                                      
@@ -374,7 +381,11 @@
            ELSE                                                                 
               CONTINUE                                                          
            END-IF                                                               
-      * ADD MORE VALIDATIONS HERE                                               
+           IF WS-VALIDATION-FAIL-REASON = 0                                     
+              PERFORM 1500-C-CHECK-RESTRICTED-SPEND                             
+           ELSE                                                                 
+              CONTINUE                                                          
+           END-IF                                                               
            EXIT.                                                                
                                                                                 
        1500-A-LOOKUP-XREF.                                                      
@@ -382,8 +393,9 @@
            MOVE DALYTRAN-CARD-NUM TO FD-XREF-CARD-NUM                           
            READ XREF-FILE INTO CARD-XREF-RECORD                                 
               INVALID KEY                                                       
-                MOVE 100 TO WS-VALIDATION-FAIL-REASON                           
-                MOVE 'INVALID CARD NUMBER FOUND'                                
+                MOVE WS-REJ-REASON-INVALID-CARD                                 
+                  TO WS-VALIDATION-FAIL-REASON                                  
+                MOVE WS-REJ-DESC-INVALID-CARD                                   
                   TO WS-VALIDATION-FAIL-REASON-DESC                             
               NOT INVALID KEY                                                   
       *           DISPLAY 'ACCOUNT RECORD FOUND'                                
@@ -394,8 +406,9 @@
            MOVE XREF-ACCT-ID TO FD-ACCT-ID                                      
            READ ACCOUNT-FILE INTO ACCOUNT-RECORD                                
               INVALID KEY                                                       
-                MOVE 101 TO WS-VALIDATION-FAIL-REASON                           
-                MOVE 'ACCOUNT RECORD NOT FOUND'                                 
+                MOVE WS-REJ-REASON-ACCT-NOT-FOUND                               
+                  TO WS-VALIDATION-FAIL-REASON                                  
+                MOVE WS-REJ-DESC-ACCT-NOT-FOUND                                 
                   TO WS-VALIDATION-FAIL-REASON-DESC                             
               NOT INVALID KEY                                                   
       *         DISPLAY 'ACCT-CREDIT-LIMIT:' ACCT-CREDIT-LIMIT                  
@@ -407,18 +420,47 @@
                 IF ACCT-CREDIT-LIMIT >= WS-TEMP-BAL                             
                   CONTINUE                                                      
                 ELSE                                                            
-                  MOVE 102 TO WS-VALIDATION-FAIL-REASON                         
-                  MOVE 'OVERLIMIT TRANSACTION'                                  
+                  MOVE WS-REJ-REASON-OVERLIMIT                                  
+                    TO WS-VALIDATION-FAIL-REASON                                
+                  MOVE WS-REJ-DESC-OVERLIMIT                                    
                     TO WS-VALIDATION-FAIL-REASON-DESC                           
                 END-IF                                                          
                 IF ACCT-EXPIRAION-DATE >= DALYTRAN-ORIG-TS (1:10)               
                   CONTINUE                                                      
                 ELSE                                                            
-                  MOVE 103 TO WS-VALIDATION-FAIL-REASON                         
-                  MOVE 'TRANSACTION RECEIVED AFTER ACCT EXPIRATION'             
+                  MOVE WS-REJ-REASON-ACCT-EXPIRED                               
+                    TO WS-VALIDATION-FAIL-REASON                                
+                  MOVE WS-REJ-DESC-ACCT-EXPIRED                                 
                     TO WS-VALIDATION-FAIL-REASON-DESC                           
                 END-IF                                                          
            END-READ                                                             
+           EXIT.                                                                
+      *---------------------------------------------------------------*         
+      * Per-txn $5,000 restricted-category rule (CM-8). Runs only after         
+      * account lookup so ACCT-ELEVATED-LIMIT is available. Rejects when        
+      * amount > limit AND type+cat is restricted AND elevated flag is off.     
+      *---------------------------------------------------------------*         
+       1500-C-CHECK-RESTRICTED-SPEND.                                           
+           IF DALYTRAN-AMT > WS-RESTRICTED-SPEND-LIMIT                          
+              MOVE 'N' TO WS-RESTRICTED-CAT-FOUND                               
+              PERFORM VARYING WS-REST-IDX FROM 1 BY 1                           
+                UNTIL WS-REST-IDX > WS-RESTRICTED-CAT-COUNT                     
+                   OR WS-RESTRICTED-CAT-FOUND = 'Y'                             
+                  IF DALYTRAN-TYPE-CD =                                         
+                       WS-REST-TYPE-CD (WS-REST-IDX)                            
+                     AND DALYTRAN-CAT-CD =                                      
+                       WS-REST-CAT-CD (WS-REST-IDX)                             
+                     MOVE 'Y' TO WS-RESTRICTED-CAT-FOUND                        
+                  END-IF                                                        
+              END-PERFORM                                                       
+              IF WS-RESTRICTED-CAT-FOUND = 'Y'                                  
+                 AND NOT ACCT-ELEVATED-LIMIT-YES                                
+                 MOVE WS-REJ-REASON-RESTRICTED-SPEND                            
+                   TO WS-VALIDATION-FAIL-REASON                                 
+                 MOVE WS-REJ-DESC-RESTRICTED-SPEND                              
+                   TO WS-VALIDATION-FAIL-REASON-DESC                            
+              END-IF                                                            
+           END-IF                                                               
            EXIT.                                                                
       *---------------------------------------------------------------*         
        2000-POST-TRANSACTION.                                                   
@@ -553,8 +595,9 @@
                                                                                 
            REWRITE FD-ACCTFILE-REC FROM  ACCOUNT-RECORD                         
               INVALID KEY                                                       
-                MOVE 109 TO WS-VALIDATION-FAIL-REASON                           
-                MOVE 'ACCOUNT RECORD NOT FOUND'                                 
+                MOVE WS-REJ-REASON-ACCT-UPDATE-FAIL                              
+                  TO WS-VALIDATION-FAIL-REASON                                  
+                MOVE WS-REJ-DESC-ACCT-UPDATE-FAIL                                
                   TO WS-VALIDATION-FAIL-REASON-DESC                             
            END-REWRITE.                                                         
            EXIT.                                                                
