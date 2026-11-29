@@ -57,7 +57,8 @@
                10  EXP-ACCT-CURR-CYC-DEBIT         PIC S9(10)V99 COMP.
                10  EXP-ACCT-ADDR-ZIP               PIC X(10).
                10  EXP-ACCT-GROUP-ID               PIC X(10).
-               10  FILLER                          PIC X(352).
+               10  EXP-ACCT-ELEVATED-LIMIT         PIC X(01).
+               10  FILLER                          PIC X(351).
 
       ******************************************************************
       * Transaction Record Structure - From CVTRA05Y.cpy

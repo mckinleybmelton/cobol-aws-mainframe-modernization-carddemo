@@ -14,7 +14,15 @@
            05  ACCT-CURR-CYC-DEBIT               PIC S9(10)V99.
            05  ACCT-ADDR-ZIP                     PIC X(10).
            05  ACCT-GROUP-ID                     PIC X(10).
-           05  FILLER                            PIC X(178).      
+      *****************************************************************
+      * Elevated-limit flag carved from prior FILLER X(178).
+      * Y = account may exceed $5,000 at restricted merchant categories
+      * Keep ACCOUNT-RECORD RECLN 300 (FILLER reduced 178 -> 177).
+      *****************************************************************
+           05  ACCT-ELEVATED-LIMIT               PIC X(01).
+               88  ACCT-ELEVATED-LIMIT-YES       VALUE 'Y'.
+               88  ACCT-ELEVATED-LIMIT-NO        VALUE 'N', ' '.
+           05  FILLER                            PIC X(177).
       *
       * Ver: CardDemo_v1.0-15-g27d6c6f-68 Date: 2022-07-19 23:15:59 CDT
       *
